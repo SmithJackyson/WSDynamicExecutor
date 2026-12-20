@@ -10,7 +10,7 @@ import ObjectiveC.runtime
 
 @objcMembers
 public class WSExecutorTask: NSObject {
-  public let execDesc: UnsafePointer<WSExecutorDescriptor>
+  public let execDesc: WSExecutorDescriptor
   public let name: String
   public let group: String?
   public let targetClass: String?
@@ -21,12 +21,12 @@ public class WSExecutorTask: NSObject {
   public var experiment: NSMutableArray = []
   
   public var dispatchOnce: Bool {
-    let period = execDesc.pointee.options.period
+    let period = execDesc.options.period
     switch period {
       case .loadPeriod, .constructorPeriod, .willFinishLaunchPeriod, .didFinishLaunchPeriod:
         return true
       case .loadViewPeriod, .viewDidLoadPeriod:
-        let flags = execDesc.pointee.options.flags
+        let flags = execDesc.options.flags
         return targetClass != nil && !flags.contains(.inherit)
       default:
         return false
@@ -34,24 +34,24 @@ public class WSExecutorTask: NSObject {
   }
   
   public var objDispatchOnce: Bool {
-    let period = execDesc.pointee.options.period
+    let period = execDesc.options.period
     return dispatchOnce && (period == .loadViewPeriod || period == .viewDidLoadPeriod)
   }
   
-  public init(execDesc: UnsafePointer<WSExecutorDescriptor>) {
+  public init(execDesc: WSExecutorDescriptor) {
     self.execDesc = execDesc
     
-    let name = execDesc.pointee.name.withMemoryRebound(to: UInt8.self, capacity: 1) { pointer in
+    let name = execDesc.name.withMemoryRebound(to: UInt8.self, capacity: 1) { pointer in
       String(cString: pointer)
     }
     self.name = name
     
-    let group = execDesc.pointee.options.group?.withMemoryRebound(to: UInt8.self, capacity: 1) { pointer in
+    let group = execDesc.options.group?.withMemoryRebound(to: UInt8.self, capacity: 1) { pointer in
       String(cString: pointer)
     }
     self.group = group
     
-    let targetClass = execDesc.pointee.options.targetClass?.withMemoryRebound(to: UInt8.self, capacity: 1) { pointer in
+    let targetClass = execDesc.options.targetClass?.withMemoryRebound(to: UInt8.self, capacity: 1) { pointer in
       String(cString: pointer)
     }
     self.targetClass = targetClass
@@ -62,8 +62,8 @@ public class WSExecutorTask: NSObject {
     }
     
     let featureKey = NSMutableArray()
-    if let items = UnsafeMutablePointer.init(mutating: execDesc.pointee.options.featureKey.items) {
-      for i in 0..<execDesc.pointee.options.featureKey.count {
+    if let items = UnsafeMutablePointer.init(mutating: execDesc.options.featureKey.items) {
+      for i in 0..<execDesc.options.featureKey.count {
         let item = items.advanced(by: Int(i))
         let key = item.pointee.withMemoryRebound(to: UInt8.self, capacity: 1) {
           String(cString: $0)
@@ -74,8 +74,8 @@ public class WSExecutorTask: NSObject {
     self.featureKey = featureKey
     
     let experiment = NSMutableArray()
-    if let items = UnsafeMutablePointer.init(mutating: execDesc.pointee.options.experiment.items) {
-      for i in 0..<execDesc.pointee.options.experiment.count {
+    if let items = UnsafeMutablePointer.init(mutating: execDesc.options.experiment.items) {
+      for i in 0..<execDesc.options.experiment.count {
         let item = items.advanced(by: Int(i))
         let key = item.pointee.key.withMemoryRebound(to: UInt8.self, capacity: 1) {
           String(cString: $0)
@@ -102,7 +102,7 @@ public class WSExecutorTask: NSObject {
     } else {
       dispatchID = "\(name)"
       dispatchID += "##\(pointer)"
-      let flags = execDesc.pointee.options.flags
+      let flags = execDesc.options.flags
       if !flags.contains(.once) {
         dispatchID += "##\(triggerID)"
       }

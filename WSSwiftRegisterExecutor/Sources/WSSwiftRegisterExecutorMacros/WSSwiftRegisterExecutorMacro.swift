@@ -100,6 +100,8 @@ public struct WSSwiftRegisterExecutor: DeclarationMacro {
     let condition = optionsExpr.wsArgValue("condition", UInt32.self) ?? 0
     let featureKey = optionsExpr.wsArgValue("featureKey", [String].self)
     let experiment = optionsExpr.wsArgValue("experiment", [WSSwiftExecutorOptions.Experiment].self)
+    let retryCount = optionsExpr.wsArgValue("retryCount", UInt8.self) ?? 0
+    let disable = optionsExpr.wsArgValue("disable", Bool.self) ?? false
     
     try experiment?.forEach {
       if $0.key.isEmpty || $0.group.isEmpty {
@@ -130,72 +132,63 @@ public struct WSSwiftRegisterExecutor: DeclarationMacro {
     let taskNameDecl: DeclSyntax = """
     fileprivate let \(taskNameStorage): WSExecutorString = "\(raw: taskName)".withCString { WSExecutorString(strdup($0))! }
     """
+    let groupDecl: DeclSyntax = createStringDecl(group, groupStorage)
+    let targetClassDecl: DeclSyntax = createStringDecl(targetClass, targetClassStorage)
+    let dependenciesDecl: DeclSyntax = createStringsDecl(dependencies, dependenciesStorage)
+    let featureKeyDecl: DeclSyntax = createStringsDecl(featureKey, featureKeyStorage)
+    let experimentDecl: DeclSyntax = createExperimentDecl(experiment, experimentStorage)
     
-    var groupDecl: DeclSyntax
-    if let group = group, !group.isEmpty {
-      groupDecl = """
-    fileprivate let \(groupStorage): WSExecutorString? = "\(raw: group)".withCString { WSExecutorString(strdup($0))! }
+    let mappedClosure = mapSourceLocation(of: trailingClosure, in: context)
+    let closureExpr = ExprSyntax(mappedClosure)
+    
+    let descriptorDecl: DeclSyntax = """
+    @used
+    @section("__DATA_CONST,__ws_swift_exec")
+    private let \(raw: taskDescriptor): WSSwiftExecutorDescriptor = (name: { return \(taskNameStorage) }, options: (period: \(raw: period), priority: \(raw: priority), group: { return \(groupStorage) }, targetClass: { return \(targetClassStorage) }, delayTime: \(raw: delayTime), timeout: \(raw: timeout), flags: \(raw: flags), condition: \(raw: condition), featureKey: { return WSExecutorStringList(items: \(featureKeyStorage), count: \(raw: featureKey?.count ?? 0)) }, experiment: { return WSExecutorExperimentList(items: \(experimentStorage), count: \(raw: experiment?.count ?? 0)) }, retryCount: \(raw: retryCount), disable: \(raw: disable)), dependencies: { return WSExecutorStringList(items: \(dependenciesStorage), count: \(raw: dependencyCount)) }, executor: \(closureExpr))
+    """
+    return [taskNameDecl, groupDecl, targetClassDecl, dependenciesDecl, featureKeyDecl, experimentDecl, descriptorDecl]
+  }
+  
+  private static func createStringDecl(_ string: String?, _ token: TokenSyntax) -> DeclSyntax {
+    var stringDecl: DeclSyntax
+    if let string = string, !string.isEmpty {
+      stringDecl = """
+    fileprivate let \(token): WSExecutorString? = "\(raw: string)".withCString { WSExecutorString(strdup($0)) }
     """
     } else {
-      groupDecl = """
-    fileprivate let \(groupStorage): WSExecutorString? = nil
+      stringDecl = """
+    fileprivate let \(token): WSExecutorString? = nil
     """
     }
-    
-    var targetClassDecl: DeclSyntax
-    if let targetClass = targetClass, !targetClass.isEmpty {
-      targetClassDecl = """
-    fileprivate let \(targetClassStorage): WSExecutorString? = "\(raw: targetClass)".withCString { WSExecutorString(strdup($0))! }
-    """
-    } else {
-      targetClassDecl = """
-    fileprivate let \(targetClassStorage): WSExecutorString? = nil
-    """
-    }
-    
-    var dependenciesDecl: DeclSyntax
-    if let dependencies = dependencies,
-       dependencies.count > 0 {
-      dependenciesDecl = """
-    fileprivate let \(dependenciesStorage): UnsafePointer<WSExecutorString>? = {
-      let dependencies = \(raw: dependencies).map { $0.withCString { strdup($0)! } }
-      let buffer = UnsafeMutablePointer<WSExecutorString>.allocate(capacity: dependencies.count)
-      for (index, pointer) in dependencies.enumerated() {
+    return stringDecl
+  }
+  
+  private static func createStringsDecl(_ strings: [String]?, _ token: TokenSyntax) -> DeclSyntax {
+    var stringsDecl: DeclSyntax
+    if let strings = strings, !strings.isEmpty {
+      stringsDecl = """
+    fileprivate let \(token): UnsafePointer<WSExecutorString>? = {
+      let strings = \(raw: strings).map { $0.withCString { strdup($0)! } }
+      let buffer = UnsafeMutablePointer<WSExecutorString>.allocate(capacity: strings.count)
+      for (index, pointer) in strings.enumerated() {
         buffer[index] = UnsafePointer(pointer)
       }
       return UnsafePointer(buffer)
     }()
     """
     } else {
-      dependenciesDecl = """
-    fileprivate let \(dependenciesStorage): UnsafePointer<WSExecutorString>? = nil
+      stringsDecl = """
+    fileprivate let \(token): UnsafePointer<WSExecutorString>? = nil
     """
     }
-    
-    var featureKeyDecl: DeclSyntax
-    if let featureKey = featureKey,
-       featureKey.count > 0 {
-      featureKeyDecl = """
-    fileprivate let \(featureKeyStorage): UnsafePointer<WSExecutorString>? = {
-      let featureKey = \(raw: featureKey).map { $0.withCString { strdup($0)! } }
-      let buffer = UnsafeMutablePointer<WSExecutorString>.allocate(capacity: featureKey.count)
-      for (index, pointer) in featureKey.enumerated() {
-        buffer[index] = UnsafePointer(pointer)
-      }
-      return UnsafePointer(buffer)
-    }()
-    """
-    } else {
-      featureKeyDecl = """
-    fileprivate let \(featureKeyStorage): UnsafePointer<WSExecutorString>? = nil
-    """
-    }
-    
+    return stringsDecl
+  }
+  
+  private static func createExperimentDecl(_ experiment: [WSSwiftExecutorOptions.Experiment]?, _ token: TokenSyntax) -> DeclSyntax {
     var experimentDecl: DeclSyntax
-    if let experiment = experiment,
-       experiment.count > 0 {
+    if let experiment = experiment, !experiment.isEmpty {
       experimentDecl = """
-    fileprivate let \(experimentStorage): UnsafePointer<WSExecutorExperiment>? = {
+    fileprivate let \(token): UnsafePointer<WSExecutorExperiment>? = {
       let experiment = \(raw: experiment).map {
         WSExecutorExperiment(key: $0.key.withCString { strdup($0)! }, 
                              group: $0.group.withCString { strdup($0)! }) 
@@ -209,19 +202,10 @@ public struct WSSwiftRegisterExecutor: DeclarationMacro {
     """
     } else {
       experimentDecl = """
-    fileprivate let \(experimentStorage): UnsafePointer<WSExecutorExperiment>? = nil
+    fileprivate let \(token): UnsafePointer<WSExecutorExperiment>? = nil
     """
     }
-    
-    let mappedClosure = mapSourceLocation(of: trailingClosure, in: context)
-    let closureExpr = ExprSyntax(mappedClosure)
-    
-    let descriptorDecl: DeclSyntax = """
-    @used
-    @section("__DATA_CONST,__ws_swift_exec")
-    private let \(raw: taskDescriptor): WSSwiftExecutorDescriptor = (name: { return \(taskNameStorage) }, options: (period: \(raw: period), priority: \(raw: priority), group: { return \(groupStorage) }, targetClass: { return \(targetClassStorage) }, delayTime: \(raw: delayTime), timeout: \(raw: timeout), flags: \(raw: flags), condition: \(raw: condition), featureKey: { return WSExecutorStringList(items: \(featureKeyStorage), count: \(raw: featureKey?.count ?? 0)) }, experiment: { return WSExecutorExperimentList(items: \(experimentStorage), count: \(raw: experiment?.count ?? 0)) }), dependencies: { return WSExecutorStringList(items: \(dependenciesStorage), count: \(raw: dependencyCount)) }, executor: \(closureExpr))
-    """
-    return [taskNameDecl, groupDecl, targetClassDecl, dependenciesDecl, featureKeyDecl, experimentDecl, descriptorDecl]
+    return experimentDecl
   }
   
   private static func mapSourceLocation(of closure: ClosureExprSyntax,

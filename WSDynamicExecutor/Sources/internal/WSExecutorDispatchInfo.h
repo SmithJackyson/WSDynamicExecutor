@@ -27,9 +27,12 @@ typedef NS_ENUM(uint8_t, WSDispatchState) {
 @property (nonatomic, assign) void *targetPointer;
 @property (nonatomic, assign) NSUInteger triggerID;
 @property (nonatomic, copy) NSString *dispatchID;
+@property (nonatomic, assign) uint8_t retryCount;
+@property (nonatomic, assign, readonly) NSTimeInterval retryTime;
 @property (nonatomic, assign) WSDispatchState state;
 @property (nonatomic, strong, nullable) NSError *error;
-@property (nonatomic, copy) WSCompletion completion;
+
+- (void)updateRetryTime;
 
 @end
 

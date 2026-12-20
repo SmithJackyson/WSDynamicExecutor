@@ -51,9 +51,13 @@ NS_ASSUME_NONNULL_BEGIN
   size_t count = sectionSize / sizeof(WSExecutorDescriptor);
   WSExecutorDescriptor *descriptor = (WSExecutorDescriptor *)sectionData;
   for (NSInteger i = 0; i < count; i++) {
-    WSExecutorTask *task = [[WSExecutorTask alloc] initWithExecDesc:descriptor];
+    WSExecutorTask *task = [[WSExecutorTask alloc] initWithExecDesc:*descriptor];
+    descriptor++;
     if (task.name.length == 0) {
       @throw [NSException exceptionWithName:kWSExceptionName reason:@"task name is empty" userInfo:nil];
+      continue;
+    }
+    if (task.execDesc.options.disable) {
       continue;
     }
     if ([self.tasksMapTable objectForKey:task.name] != nil) {
@@ -69,7 +73,6 @@ NS_ASSUME_NONNULL_BEGIN
     }
     [tasks addObject:task];
     [self.tasksMapTable setObject:task forKey:task.name];
-    descriptor++;
   }
 }
 
@@ -91,6 +94,9 @@ NS_ASSUME_NONNULL_BEGIN
         @throw [NSException exceptionWithName:kWSExceptionName reason:@"task name is empty" userInfo:nil];
         continue;
       }
+      if (task.execDesc.options.disable) {
+        continue;
+      }
       if ([self.tasksMapTable objectForKey:task.name] != nil) {
         @throw [NSException exceptionWithName:kWSExceptionName reason:@"task name is duplicated" userInfo:nil];
         continue;
@@ -104,8 +110,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)buildTaskGraph {
   [self.groupTasks enumerateKeysAndObjectsUsingBlock:^(NSNumber * _Nonnull key, NSMutableArray<WSExecutorTask *> * _Nonnull tasks, BOOL * _Nonnull stop) {
     [tasks enumerateObjectsUsingBlock:^(WSExecutorTask * _Nonnull task, NSUInteger idx, BOOL * _Nonnull stop) {
-      const WSExecutorStringList dependencies = task.execDesc->dependencies;
-      for (NSInteger i = 0; i < task.execDesc->dependencies.count; i++) {
+      const WSExecutorStringList dependencies = task.execDesc.dependencies;
+      for (NSInteger i = 0; i < task.execDesc.dependencies.count; i++) {
         const char *dependency = *(dependencies.items + i);
         NSString *dependencyName = [NSString stringWithCString:dependency encoding:NSUTF8StringEncoding];
         WSExecutorTask *dependencyTask = self.tasksMapTable[dependencyName];

@@ -48,7 +48,7 @@ public class WSSwiftExecutorScanner: NSObject {
       slot.initialize(to: descriptor)
       position += 1
       
-      let task = WSExecutorTask(execDesc: slot)
+      let task = WSExecutorTask(execDesc: slot.pointee)
       let key = NSNumber(value: descriptor.options.period.rawValue)
       var tasks = groupTasks[key] ?? []
       tasks.append(task)
@@ -68,6 +68,8 @@ public class WSSwiftExecutorScanner: NSObject {
     let condition = WSExecutorCondition(rawValue: swiftDescriptor.options.condition)
     let featureKey = swiftDescriptor.options.featureKey()
     let experiment = swiftDescriptor.options.experiment()
+    let retryCount = swiftDescriptor.options.retryCount
+    let disable = swiftDescriptor.options.disable
     
     let descriptor = WSExecutorDescriptor(
       name: name,
@@ -81,7 +83,9 @@ public class WSSwiftExecutorScanner: NSObject {
         flags: flags,
         condition: condition,
         featureKey: WSExecutorStringList(items: featureKey.items, count: featureKey.count),
-        experiment: WSExecutorExperimentList(items: experiment.items, count: experiment.count)
+        experiment: WSExecutorExperimentList(items: experiment.items, count: experiment.count),
+        retryCount: retryCount,
+        disable: disable,
       ),
       dependencies: dependencies,
       executor: swiftDescriptor.executor

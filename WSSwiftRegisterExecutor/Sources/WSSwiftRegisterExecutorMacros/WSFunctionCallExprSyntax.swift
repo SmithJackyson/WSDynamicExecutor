@@ -72,6 +72,10 @@ extension FunctionCallExprSyntax {
           return array as? T
         }
         return nil
+      } else if let boolExpr = argument.expression.as(BooleanLiteralExprSyntax.self) {
+        let boolString = boolExpr.literal.text
+        let boolValue = boolString == "true" ? true : false
+        return boolValue as? T
       }
       // support more type in future
       return nil

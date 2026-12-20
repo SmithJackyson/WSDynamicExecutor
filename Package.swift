@@ -24,8 +24,7 @@ let package = Package(
   ],
   dependencies: [
     .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "604.0.0-latest"),
-    .package(url: "https://github.com/SmithJackyson/WSExecutorCore.git", from: "0.0.1"),
-//    .package(name: "WSExecutorCore", path: "../WSExecutorCore")
+    .package(url: "https://github.com/SmithJackyson/WSExecutorCore.git", from: "0.0.2"),
   ],
   targets: [
     .target(

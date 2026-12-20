@@ -113,7 +113,7 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)validateTask:(WSExecutorTask *)task {
-  WSExecutorCondition condition = task.execDesc->options.condition;
+  WSExecutorCondition condition = task.execDesc.options.condition;
   if ((condition & WSExecutorConditionDebugOnly) && (condition & WSExecutorConditionReleaseOnly)) {
     NSString *reason = [NSString stringWithFormat:@"%@'s condition contains DebugOnly and ReleaseOnly, can't be satisfied at the same time", task.name];
     @throw [NSException exceptionWithName:kWSExceptionName reason:reason userInfo:nil];
@@ -132,11 +132,11 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)validateDependencies:(WSExecutorTask *)task {
-  WSExecutorPeriod period = task.execDesc->options.period;
+  WSExecutorPeriod period = task.execDesc.options.period;
   [task.dependencies enumerateObjectsUsingBlock:^(WSExecutorTask *dependencyTask, NSUInteger idx, BOOL * _Nonnull stop) {
-    WSExecutorPeriod dependencyPeriod = dependencyTask.execDesc->options.period;
+    WSExecutorPeriod dependencyPeriod = dependencyTask.execDesc.options.period;
     if (period >= dependencyPeriod) {
-      WSExecutorFlags flags = task.execDesc->options.flags & WSExecutorFlagsInherit;
+      WSExecutorFlags flags = task.execDesc.options.flags & WSExecutorFlagsInherit;
       if (dependencyTask.objDispatchOnce && (![task.targetClass isEqualToString:dependencyTask.targetClass] || flags != 0)) {
         NSString *reason = [NSString stringWithFormat:@"%@ depend on %@ which is dispatch one in every object, targetClass should be the same and not include inherit flag", task.name, dependencyTask.name];
         @throw [NSException exceptionWithName:kWSExceptionName reason:reason userInfo:nil];
