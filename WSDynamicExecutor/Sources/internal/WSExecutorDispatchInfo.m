@@ -9,22 +9,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface WSExecutorDispatchInfo ()
-
-@property (nonatomic, assign, readwrite) NSTimeInterval retryTime;
-
-@end
-
 @implementation WSExecutorDispatchInfo
 
-- (void)updateRetryTime {
-  if (self.retryTime == 0) {
-    self.retryTime = 0.1;
-  } else if (self.retryTime <= 1.6f) {
-    self.retryTime = self.retryTime * 2;
-  } else {
-    self.retryTime = 2;
-  }
+- (void)setState:(WSDispatchState)state {
+  _prevState = _state;
+  _state = state;
+}
+
+- (BOOL)isCompleted {
+  return self.state == WSDispatchStateSucceed || self.state == WSDispatchStateFailed || self.state == WSDispatchStateSkipped || self.state == WSDispatchStateCanceled;
 }
 
 @end

@@ -6,9 +6,11 @@
 //
 
 #import "WSExecutorDispatcher.h"
-#import "WSDynamicExecutorDefine.h"
+#import "WSDynamicExecutorInternal.h"
 #import "NSObject+WSHelper.h"
 #import "WSExecutorDispatchInfo.h"
+#import "WSDynamicExecutorDefine.h"
+#import "WSExecutorMonitorHandler.h"
 @import WSSwiftDynamicExecutor;
 
 NS_ASSUME_NONNULL_BEGIN
@@ -18,6 +20,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) dispatch_queue_t dispatchQueue;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableArray<WSExecutorDispatchInfo *> *> *dispatchTasks;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableArray<WSExecutorDispatchInfo *> *> *observeDispatchs;
+@property (nonatomic, strong) WSExecutorMonitorHandler *monitor;
 
 @end
 
@@ -33,8 +36,14 @@ NS_ASSUME_NONNULL_BEGIN
     self.observeDispatchs = [NSMutableDictionary dictionary];
     dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_CONCURRENT, QOS_CLASS_USER_INTERACTIVE, 0);
     self.dispatchQueue = dispatch_queue_create("com.wsExecutorDispatcher.queue", attr);
+    self.monitor = [[WSExecutorMonitorHandler alloc] init];
   }
   return self;
+}
+
+- (void)setConfig:(WSDynamicExecutorConfig *)config {
+  _config = config;
+  self.monitor.monitorDelegate = config.monitorDelegate;
 }
 
 - (BOOL)satisfyCondition:(WSExecutorTask *)task {
@@ -78,37 +87,39 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (void)removeDispatchsWhenDealloc:(void *)targetPointer {
-  NSString *address = [NSString stringWithFormat:@"%p", targetPointer];
-  NSMutableArray<WSExecutorDispatchInfo *> *dispatchs = self.observeDispatchs[address];
-  if (dispatchs.count <= 0) { return; }
-  
-  NSMutableArray<WSExecutorDispatchInfo *> *pendingDispatchs = [NSMutableArray array];
-  NSMutableSet<NSString *> *taskNames = [NSMutableSet set];
-  NSMutableSet<NSString *> *dispatchIDs = [NSMutableSet set];
-  [dispatchs enumerateObjectsUsingBlock:^(WSExecutorDispatchInfo *info, NSUInteger idx, BOOL * _Nonnull stop) {
-    if (info.state == WSDispatchStateSucceed || info.state == WSDispatchStateFailed || info.state == WSDispatchStateSkipped || info.state == WSDispatchStateCanceled) {
-      [taskNames addObject:info.task.name];
-      [dispatchIDs addObject:info.dispatchID];
-    } else if (info.state == WSDispatchStatePending) {
-      [pendingDispatchs addObject:info];
-    }
-  }];
-  
-  [pendingDispatchs enumerateObjectsUsingBlock:^(WSExecutorDispatchInfo *info, NSUInteger idx, BOOL * _Nonnull stop) {
-    [self handleCanceledDispatch:info];
-  }];
-  
-  [taskNames.allObjects enumerateObjectsUsingBlock:^(NSString *name, NSUInteger idx, BOOL * _Nonnull stop) {
-    NSMutableIndexSet *indexs = [NSMutableIndexSet indexSet];
-    NSMutableArray<WSExecutorDispatchInfo *> *dispatchInfos = self.dispatchTasks[name];
-    [dispatchInfos enumerateObjectsUsingBlock:^(WSExecutorDispatchInfo *info, NSUInteger idx, BOOL * _Nonnull stop) {
-      if ([dispatchIDs containsObject:info.dispatchID]) {
-        [indexs addIndex:idx];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSString *address = [NSString stringWithFormat:@"%p", targetPointer];
+    NSMutableArray<WSExecutorDispatchInfo *> *dispatchs = self.observeDispatchs[address];
+    if (dispatchs.count <= 0) { return; }
+    
+    NSMutableArray<WSExecutorDispatchInfo *> *pendingDispatchs = [NSMutableArray array];
+    NSMutableSet<NSString *> *taskNames = [NSMutableSet set];
+    NSMutableSet<NSString *> *dispatchIDs = [NSMutableSet set];
+    [dispatchs enumerateObjectsUsingBlock:^(WSExecutorDispatchInfo *info, NSUInteger idx, BOOL * _Nonnull stop) {
+      if (info.isCompleted) {
+        [taskNames addObject:info.task.name];
+        [dispatchIDs addObject:info.dispatchID];
+      } else if (info.state == WSDispatchStatePending) {
+        [pendingDispatchs addObject:info];
       }
     }];
-    [dispatchInfos removeObjectsAtIndexes:indexs];
-  }];
-  self.observeDispatchs[address] = nil;
+    
+    [pendingDispatchs enumerateObjectsUsingBlock:^(WSExecutorDispatchInfo *info, NSUInteger idx, BOOL * _Nonnull stop) {
+      [self handleCanceledDispatch:info];
+    }];
+    
+    [taskNames.allObjects enumerateObjectsUsingBlock:^(NSString *name, NSUInteger idx, BOOL * _Nonnull stop) {
+      NSMutableIndexSet *indexs = [NSMutableIndexSet indexSet];
+      NSMutableArray<WSExecutorDispatchInfo *> *dispatchInfos = self.dispatchTasks[name];
+      [dispatchInfos enumerateObjectsUsingBlock:^(WSExecutorDispatchInfo *info, NSUInteger idx, BOOL * _Nonnull stop) {
+        if ([dispatchIDs containsObject:info.dispatchID]) {
+          [indexs addIndex:idx];
+        }
+      }];
+      [dispatchInfos removeObjectsAtIndexes:indexs];
+    }];
+    self.observeDispatchs[address] = nil;
+  });
 }
 
 - (void)runExecutorsInPeriod:(WSExecutorPeriod)period target:(nullable NSObject *)target {
@@ -165,7 +176,6 @@ NS_ASSUME_NONNULL_BEGIN
   dispatchInfo.targetPointer = (__bridge void *)target;
   dispatchInfo.triggerID = triggerID;
   dispatchInfo.dispatchID = dispatchID;
-  dispatchInfo.retryCount = task.execDesc.options.retryCount;
   
   WSExecutorPeriod period = task.execDesc.options.period;
   if (period >= WSExecutorSceneWillConnectPeriod) {
@@ -184,12 +194,17 @@ NS_ASSUME_NONNULL_BEGIN
     self.dispatchTasks[task.name] = dispatchInfos;
   }
   [dispatchInfos addObject:dispatchInfo];
-  [self handlePendingDispatch:dispatchInfo];
+  [self.monitor createWithDispatchInfo:dispatchInfo];
+  [self handlePendingDispatch:dispatchInfo reCheck:NO];
 }
 
-- (void)handlePendingDispatch:(WSExecutorDispatchInfo *)dispatchInfo {
+- (void)handlePendingDispatch:(WSExecutorDispatchInfo *)dispatchInfo
+                      reCheck:(BOOL)reCheck {
   assert(NSThread.isMainThread);
   dispatchInfo.state = WSDispatchStatePending;
+  if (!reCheck) {
+    [self.monitor updateWithDispatchInfo:dispatchInfo];
+  }
   WSExecutorTask *task = dispatchInfo.task;
   if (task.dependencies.count > 0) {
     __block WSDispatchState state = WSDispatchStateScheduled;
@@ -206,18 +221,22 @@ NS_ASSUME_NONNULL_BEGIN
         if (![info.dispatchID isEqualToString:dispatchID]) { return; }
         hasDispatch = YES;
         
-        if (info.state == WSDispatchStatePending || info.state == WSDispatchStateScheduled || info.state == WSDispatchStateRunning) {
+        if (!info.isCompleted) {
           state = WSDispatchStatePending;
           *stop = YES;
           return;
         }
         if (info.state == WSDispatchStateFailed || info.state == WSDispatchStateSkipped) {
           state = WSDispatchStateSkipped;
+          dispatchInfo.reason = (info.state == WSDispatchStateFailed) ? WSDispatchReasonDependencyFailed : WSDispatchReasonDependencySkipped;
+          dispatchInfo.dependDispatchID = info.dispatchID;
           *stop = YES;
           return;
         }
         if (info.state == WSDispatchStateCanceled) {
           state = WSDispatchStateCanceled;
+          dispatchInfo.reason = WSDispatchReasonDependencyCanceled;
+          dispatchInfo.dependDispatchID = info.dispatchID;
           *stop = YES;
           return;
         }
@@ -246,6 +265,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)handleScheduledDispatch:(WSExecutorDispatchInfo *)dispatchInfo {
   assert(NSThread.isMainThread);
   dispatchInfo.state = WSDispatchStateScheduled;
+  [self.monitor updateWithDispatchInfo:dispatchInfo];
   WSExecutorTask *task = dispatchInfo.task;
   WSExecutorFlags flags = task.execDesc.options.flags;
   if (flags & WSExecutorFlagsAsync) {
@@ -262,18 +282,33 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)handleRunningDispatch:(WSExecutorDispatchInfo *)dispatchInfo {
   WSExecutorTask *task = dispatchInfo.task;
   NSObject *target = dispatchInfo.target;
+  if (task.execDesc.options.disable) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      dispatchInfo.reason = WSDispatchReasonDisable;
+      [self handleSkippedDispatch:dispatchInfo];
+    });
+    return;
+  }
   if ((task.objDispatchOnce || !task.dispatchOnce) && target == nil) {
-    [self handleCanceledDispatch:dispatchInfo];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      dispatchInfo.reason = WSDispatchReasonTargetReleased;
+      [self handleCanceledDispatch:dispatchInfo];
+    });
     return;
   }
   if (![self satisfyCondition:task]) {
-    [self handleSkippedDispatch:dispatchInfo];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      dispatchInfo.reason = WSDispatchReasonConditionUnsatisfied;
+      [self handleSkippedDispatch:dispatchInfo];
+    });
     return;
   }
   
   WSWeakify(self)
   WSWeakify(dispatchInfo)
   dispatchInfo.state = WSDispatchStateRunning;
+  [self.monitor updateWithDispatchInfo:dispatchInfo];
+  __block BOOL timeout = NO;
   __block BOOL completed = NO;
   WSCompletion completion = ^(bool success, NSError * _Nullable error) {
     if (completed) { return; }
@@ -282,9 +317,11 @@ NS_ASSUME_NONNULL_BEGIN
     WSStrongify(self)
     WSStrongify(dispatchInfo)
     if (success) {
+      strong_dispatchInfo.reason = WSDispatchReasonNone;
       [strong_self handleSucceedDispatch:strong_dispatchInfo];
     } else {
-      if (strong_dispatchInfo.retryCount > 0) {
+      strong_dispatchInfo.reason = timeout ? WSDispatchReasonTimeout : WSDispatchReasonNone;
+      if (strong_dispatchInfo.retryCount < strong_dispatchInfo.task.execDesc.options.retryCount) {
         [strong_self handleRetryDispatch:strong_dispatchInfo];
       } else {
         strong_dispatchInfo.error = error;
@@ -300,12 +337,42 @@ NS_ASSUME_NONNULL_BEGIN
       completion(success, error);
     });
   };
+  if (task.execDesc.options.timeout > 0) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, task.execDesc.options.timeout), dispatch_get_main_queue(), ^{
+      timeout = YES;
+      completion(false, nil);
+    });
+  }
   task.execDesc.executor(context);
+}
+
+- (void)handleRetryDispatch:(WSExecutorDispatchInfo *)dispatchInfo {
+  assert(NSThread.isMainThread);
+  
+  dispatchInfo.retryCount++;
+  dispatchInfo.state = WSDispatchStateRetrying;
+  [self.monitor updateWithDispatchInfo:dispatchInfo];
+  
+  WSExecutorTask *task = dispatchInfo.task;
+  WSExecutorFlags flags = task.execDesc.options.flags;
+  WSWeakify(self)
+  if (flags & WSExecutorFlagsAsync) {
+    dispatch_async(self.dispatchQueue, ^{
+      WSStrongify(self)
+      [strong_self handleRunningDispatch:dispatchInfo];
+    });
+  } else {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      WSStrongify(self)
+      [strong_self handleRunningDispatch:dispatchInfo];
+    });
+  }
 }
 
 - (void)handleSucceedDispatch:(WSExecutorDispatchInfo *)dispatchInfo {
   assert(NSThread.isMainThread);
   dispatchInfo.state = WSDispatchStateSucceed;
+  [self.monitor updateWithDispatchInfo:dispatchInfo];
   [self handlePendingDispatchOfDependents:dispatchInfo];
   [self removeUselessDependencyDispatchs:dispatchInfo];
   [self removeUselessDispatch:dispatchInfo];
@@ -314,37 +381,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)handleFailedDispatch:(WSExecutorDispatchInfo *)dispatchInfo {
   assert(NSThread.isMainThread);
   dispatchInfo.state = WSDispatchStateFailed;
+  [self.monitor updateWithDispatchInfo:dispatchInfo];
   [self handlePendingDispatchOfDependents:dispatchInfo];
   [self removeUselessDependencyDispatchs:dispatchInfo];
   [self removeUselessDispatch:dispatchInfo];
 }
 
-- (void)handleRetryDispatch:(WSExecutorDispatchInfo *)dispatchInfo {
-  assert(NSThread.isMainThread);
-  
-  dispatchInfo.retryCount--;
-  dispatchInfo.state = WSDispatchStateScheduled;
-  [dispatchInfo updateRetryTime];
-  
-  WSExecutorTask *task = dispatchInfo.task;
-  WSExecutorFlags flags = task.execDesc.options.flags;
-  WSWeakify(self)
-  if (flags & WSExecutorFlagsAsync) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC * dispatchInfo.retryTime), self.dispatchQueue, ^{
-      WSStrongify(self)
-      [strong_self handleRunningDispatch:dispatchInfo];
-    });
-  } else {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC * dispatchInfo.retryTime), dispatch_get_main_queue(), ^{
-      WSStrongify(self)
-      [strong_self handleRunningDispatch:dispatchInfo];
-    });
-  }
-}
-
 - (void)handleSkippedDispatch:(WSExecutorDispatchInfo *)dispatchInfo {
   assert(NSThread.isMainThread);
   dispatchInfo.state = WSDispatchStateSkipped;
+  [self.monitor updateWithDispatchInfo:dispatchInfo];
   [self handlePendingDispatchOfDependents:dispatchInfo];
   [self removeUselessDependencyDispatchs:dispatchInfo];
   [self removeUselessDispatch:dispatchInfo];
@@ -353,6 +399,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)handleCanceledDispatch:(WSExecutorDispatchInfo *)dispatchInfo {
   assert(NSThread.isMainThread);
   dispatchInfo.state = WSDispatchStateCanceled;
+  [self.monitor updateWithDispatchInfo:dispatchInfo];
   [self handlePendingDispatchOfDependents:dispatchInfo];
   [self removeUselessDependencyDispatchs:dispatchInfo];
   [self removeUselessDispatch:dispatchInfo];
@@ -379,7 +426,7 @@ NS_ASSUME_NONNULL_BEGIN
   }
   
   [pendingDispatchs enumerateObjectsUsingBlock:^(WSExecutorDispatchInfo *info, NSUInteger idx, BOOL * _Nonnull stop) {
-    [self handlePendingDispatch:info];
+    [self handlePendingDispatch:info reCheck:YES];
   }];
 }
 
@@ -448,7 +495,7 @@ NS_ASSUME_NONNULL_BEGIN
     NSMutableArray<WSExecutorDispatchInfo *> *dispatchInfos = self.dispatchTasks[dependentTask.name];
     [dispatchInfos enumerateObjectsUsingBlock:^(WSExecutorDispatchInfo *info, NSUInteger idx, BOOL * _Nonnull stop) {
       NSString *dispatchID = [info.task dispatchID:dispatchInfo.targetPointer triggerID:dispatchInfo.triggerID];
-      if ([info.dispatchID isEqualToString:dispatchID] && (info.state == WSDispatchStatePending || info.state == WSDispatchStateScheduled || info.state == WSDispatchStateRunning)) {
+      if ([info.dispatchID isEqualToString:dispatchID] && !info.isCompleted) {
         completed = NO;
         *stop = YES;
         return;

@@ -6,7 +6,7 @@
 //
 
 #import "WSExecutorScanner.h"
-#import "WSDynamicExecutorDefine.h"
+#import "WSDynamicExecutorInternal.h"
 #import <mach-o/getsect.h>
 #import <mach-o/dyld.h>
 #import <mach-o/loader.h>
@@ -57,15 +57,12 @@ NS_ASSUME_NONNULL_BEGIN
       @throw [NSException exceptionWithName:kWSExceptionName reason:@"task name is empty" userInfo:nil];
       continue;
     }
-    if (task.execDesc.options.disable) {
-      continue;
-    }
     if ([self.tasksMapTable objectForKey:task.name] != nil) {
       @throw [NSException exceptionWithName:kWSExceptionName reason:@"task name is duplicated" userInfo:nil];
       continue;
     }
     
-    WSExecutorPeriod period = descriptor->options.period;
+    WSExecutorPeriod period = task.execDesc.options.period;
     NSMutableArray<WSExecutorTask *> *tasks = [self.groupTasks objectForKey:[NSNumber numberWithUnsignedChar:period]];
     if (!tasks) {
       tasks = [[NSMutableArray alloc] init];
@@ -92,9 +89,6 @@ NS_ASSUME_NONNULL_BEGIN
       WSExecutorTask *task = swiftTasks[j];
       if (task.name.length == 0) {
         @throw [NSException exceptionWithName:kWSExceptionName reason:@"task name is empty" userInfo:nil];
-        continue;
-      }
-      if (task.execDesc.options.disable) {
         continue;
       }
       if ([self.tasksMapTable objectForKey:task.name] != nil) {

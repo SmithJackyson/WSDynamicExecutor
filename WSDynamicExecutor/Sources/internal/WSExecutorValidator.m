@@ -6,7 +6,7 @@
 //
 
 #import "WSExecutorValidator.h"
-#import "WSDynamicExecutorDefine.h"
+#import "WSDynamicExecutorInternal.h"
 @import WSExecutorCore;
 
 NS_ASSUME_NONNULL_BEGIN

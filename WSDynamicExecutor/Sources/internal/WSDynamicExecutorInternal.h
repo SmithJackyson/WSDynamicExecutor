@@ -1,12 +1,12 @@
 //
-//  WSDynamicExecutorDefine.h
+//  WSDynamicExecutorInternal.h
 //  WSDynamicExecutor
 //
 //  Created by SmithJackyson on 2026/11/19.
 //
 
-#ifndef WSDynamicExecutorDefine_h
-#define WSDynamicExecutorDefine_h
+#ifndef WSDynamicExecutorInternal_h
+#define WSDynamicExecutorInternal_h
 
 #define WSWeakify(object) \
     @try {} @finally {} \
@@ -19,4 +19,4 @@
 
 FOUNDATION_EXTERN NSExceptionName const kWSExceptionName;
 
-#endif /* WSDynamicExecutorDefine_h */
+#endif /* WSDynamicExecutorInternal_h */

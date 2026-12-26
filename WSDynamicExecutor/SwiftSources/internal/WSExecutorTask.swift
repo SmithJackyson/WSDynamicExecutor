@@ -38,6 +38,39 @@ public class WSExecutorTask: NSObject {
     return dispatchOnce && (period == .loadViewPeriod || period == .viewDidLoadPeriod)
   }
   
+  public override var debugDescription: String {
+    var dependTaskNames: [String] = []
+    for dependency in dependencies {
+      guard let dependency = dependency as? WSExecutorTask else { continue }
+      dependTaskNames.append(dependency.name)
+    }
+    let description = """
+    {
+      name: \(name),
+      options: {
+        period: \(execDesc.options.period.rawValue),
+        priority: \(execDesc.options.priority),
+        group: \(group ?? "nil"),
+        targetClass: \(targetClass ?? "nil"),
+        delayTime: \(execDesc.options.delayTime),
+        timeout: \(execDesc.options.timeout),
+        flags: \(execDesc.options.flags.rawValue),
+        condition: \(execDesc.options.condition.rawValue),
+        featureKey: \(featureKey),
+        experiment: \(experiment),
+        retryCount: \(execDesc.options.retryCount),
+        disable: \(execDesc.options.disable),
+      },
+      dependencies: \(dependTaskNames)
+    }
+    """
+    return description
+  }
+  
+  public override var description: String {
+    debugDescription
+  }
+  
   public init(execDesc: WSExecutorDescriptor) {
     self.execDesc = execDesc
     

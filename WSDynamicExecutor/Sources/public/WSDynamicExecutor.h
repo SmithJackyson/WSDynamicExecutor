@@ -20,3 +20,7 @@ FOUNDATION_EXPORT const unsigned char WSDynamicExecutorVersionString[];
 #import "WSDynamicExecutorService.h"
 #import "WSDynamicExecutorConfig.h"
 #import "WSExecutorConditionDelegate.h"
+#import "WSExecutorMonitorDelegate.h"
+#import "WSDynamicExecutorDefine.h"
+#import "WSExecutorMetricInfo.h"
+#import "WSExecutorTraceEvent.h"

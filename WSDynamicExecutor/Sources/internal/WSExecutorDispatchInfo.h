@@ -6,19 +6,10 @@
 //
 
 #import <Foundation/Foundation.h>
+#import "WSDynamicExecutorDefine.h"
 @import WSSwiftDynamicExecutor;
 
 NS_ASSUME_NONNULL_BEGIN
-
-typedef NS_ENUM(uint8_t, WSDispatchState) {
-  WSDispatchStatePending,
-  WSDispatchStateScheduled,
-  WSDispatchStateRunning,
-  WSDispatchStateSucceed,
-  WSDispatchStateFailed,
-  WSDispatchStateSkipped,
-  WSDispatchStateCanceled
-};
 
 @interface WSExecutorDispatchInfo : NSObject
 
@@ -28,11 +19,12 @@ typedef NS_ENUM(uint8_t, WSDispatchState) {
 @property (nonatomic, assign) NSUInteger triggerID;
 @property (nonatomic, copy) NSString *dispatchID;
 @property (nonatomic, assign) uint8_t retryCount;
-@property (nonatomic, assign, readonly) NSTimeInterval retryTime;
+@property (nonatomic, assign) WSDispatchState prevState;
 @property (nonatomic, assign) WSDispatchState state;
+@property (nonatomic, assign) WSDispatchReason reason;
+@property (nonatomic, assign, readonly) BOOL isCompleted;
+@property (nonatomic, copy, nullable) NSString *dependDispatchID;
 @property (nonatomic, strong, nullable) NSError *error;
-
-- (void)updateRetryTime;
 
 @end
 
