@@ -63,12 +63,13 @@ public class WSSwiftExecutorScanner: NSObject {
     let priority = swiftDescriptor.options.priority
     let group = swiftDescriptor.options.group()
     let targetClass = swiftDescriptor.options.targetClass()
-    let flags = WSExecutorFlags(rawValue: swiftDescriptor.options.flags)
+    let flag = WSExecutorFlag(rawValue: swiftDescriptor.options.flag)
     let dependencies = swiftDescriptor.dependencies()
     let condition = WSExecutorCondition(rawValue: swiftDescriptor.options.condition)
     let featureKey = swiftDescriptor.options.featureKey()
     let experiment = swiftDescriptor.options.experiment()
     let retryCount = swiftDescriptor.options.retryCount
+    let retryDelayTime = swiftDescriptor.options.retryDelayTime
     let disable = swiftDescriptor.options.disable
     
     let descriptor = WSExecutorDescriptor(
@@ -80,11 +81,12 @@ public class WSSwiftExecutorScanner: NSObject {
         targetClass: targetClass,
         delayTime: swiftDescriptor.options.delayTime,
         timeout: swiftDescriptor.options.timeout,
-        flags: flags,
+        flag: flag,
         condition: condition,
         featureKey: WSExecutorStringList(items: featureKey.items, count: featureKey.count),
         experiment: WSExecutorExperimentList(items: experiment.items, count: experiment.count),
         retryCount: retryCount,
+        retryDelayTime: retryDelayTime,
         disable: disable,
       ),
       dependencies: dependencies,

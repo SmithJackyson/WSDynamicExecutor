@@ -33,7 +33,6 @@ enum WSMacroError: Error, CustomStringConvertible {
   case missingTaskOptions
   case missingExecutorClosure
   case invalidOptionsArgument
-  case invalidExperiment
   
   var description: String {
     switch self {
@@ -47,8 +46,6 @@ enum WSMacroError: Error, CustomStringConvertible {
         return "missing executor closure"
       case .invalidOptionsArgument:
         return "missing or invalid taskOptions argument"
-      case .invalidExperiment:
-        return "experiment argument is empty"
     }
   }
 }
@@ -87,27 +84,24 @@ public struct WSSwiftRegisterExecutor: DeclarationMacro {
     
     let optionsExpr = arguments[arguments.index(at: 1)].expression.as(FunctionCallExprSyntax.self)
     guard let optionsExpr = optionsExpr,
-          let period = optionsExpr.wsArgValue("period", UInt8.self),
-          let priority = optionsExpr.wsArgValue("priority", UInt8.self) else {
+          let period = try optionsExpr.wsArgValue("period", UInt8.self),
+          let priority = try optionsExpr.wsArgValue("priority", UInt8.self) else {
       throw WSMacroError.invalidOptionsArgument
     }
     
-    let group = optionsExpr.wsArgValue("group", String.self)
-    let targetClass = optionsExpr.wsArgValue("targetClass", String.self)
-    let delayTime = optionsExpr.wsArgValue("delayTime", UInt64.self) ?? 0
-    let timeout = optionsExpr.wsArgValue("timeout", UInt64.self) ?? 0
-    let flags = optionsExpr.wsArgValue("flags", UInt32.self) ?? 0
-    let condition = optionsExpr.wsArgValue("condition", UInt32.self) ?? 0
-    let featureKey = optionsExpr.wsArgValue("featureKey", [String].self)
-    let experiment = optionsExpr.wsArgValue("experiment", [WSSwiftExecutorOptions.Experiment].self)
-    let retryCount = optionsExpr.wsArgValue("retryCount", UInt8.self) ?? 0
-    let disable = optionsExpr.wsArgValue("disable", Bool.self) ?? false
-    
-    try experiment?.forEach {
-      if $0.key.isEmpty || $0.group.isEmpty {
-        throw WSMacroError.invalidExperiment
-      }
-    }
+    let group = try optionsExpr.wsArgValue("group", String.self)
+    let targetClass = try optionsExpr.wsArgValue("targetClass", String.self)
+    let delayTime = try optionsExpr.wsArgValue("delayTime", UInt64.self) ?? 0
+    let timeout = try optionsExpr.wsArgValue("timeout", UInt64.self) ?? 0
+    let flagArray = try optionsExpr.wsArgValue("flag", [WSExecutorFlag].self) ?? []
+    let flag = flagArray.reduce(0) { $0 + $1.rawValue }
+    let conditionArray = try optionsExpr.wsArgValue("condition", [WSExecutorCondition].self) ?? []
+    let condition = conditionArray.reduce(0) { $0 + $1.rawValue }
+    let featureKey = try optionsExpr.wsArgValue("featureKey", [String].self)
+    let experiment = try optionsExpr.wsArgValue("experiment", [WSSwiftExecutorOptions.Experiment].self)
+    let retryCount = try optionsExpr.wsArgValue("retryCount", UInt8.self) ?? 0
+    let retryDelayTime = try optionsExpr.wsArgValue("retryDelayTime", UInt64.self) ?? 0
+    let disable = try optionsExpr.wsArgValue("disable", Bool.self) ?? false
     
     // parse dependencies argument
     
@@ -115,7 +109,7 @@ public struct WSSwiftRegisterExecutor: DeclarationMacro {
     var dependencies: [String]? = nil
     let dependenciesExpr = arguments[arguments.index(at: 2)].expression.as(ArrayExprSyntax.self)
     if let dependenciesExpr = dependenciesExpr {
-      dependencies = dependenciesExpr.wsArray(String.self)
+      dependencies = try dependenciesExpr.wsArrayValue("dependencies", String.self)
       dependencyCount = dependencies?.count ?? 0
     }
     
@@ -144,7 +138,7 @@ public struct WSSwiftRegisterExecutor: DeclarationMacro {
     let descriptorDecl: DeclSyntax = """
     @used
     @section("__DATA_CONST,__ws_swift_exec")
-    private let \(raw: taskDescriptor): WSSwiftExecutorDescriptor = (name: { return \(taskNameStorage) }, options: (period: \(raw: period), priority: \(raw: priority), group: { return \(groupStorage) }, targetClass: { return \(targetClassStorage) }, delayTime: \(raw: delayTime), timeout: \(raw: timeout), flags: \(raw: flags), condition: \(raw: condition), featureKey: { return WSExecutorStringList(items: \(featureKeyStorage), count: \(raw: featureKey?.count ?? 0)) }, experiment: { return WSExecutorExperimentList(items: \(experimentStorage), count: \(raw: experiment?.count ?? 0)) }, retryCount: \(raw: retryCount), disable: \(raw: disable)), dependencies: { return WSExecutorStringList(items: \(dependenciesStorage), count: \(raw: dependencyCount)) }, executor: \(closureExpr))
+    private let \(raw: taskDescriptor): WSSwiftExecutorDescriptor = (name: { return \(taskNameStorage) }, options: (period: \(raw: period), priority: \(raw: priority), group: { return \(groupStorage) }, targetClass: { return \(targetClassStorage) }, delayTime: \(raw: delayTime), timeout: \(raw: timeout), flag: \(raw: flag), condition: \(raw: condition), featureKey: { return WSExecutorStringList(items: \(featureKeyStorage), count: \(raw: featureKey?.count ?? 0)) }, experiment: { return WSExecutorExperimentList(items: \(experimentStorage), count: \(raw: experiment?.count ?? 0)) }, retryCount: \(raw: retryCount), retryDelayTime: \(raw: retryDelayTime), disable: \(raw: disable)), dependencies: { return WSExecutorStringList(items: \(dependenciesStorage), count: \(raw: dependencyCount)) }, executor: \(closureExpr))
     """
     return [taskNameDecl, groupDecl, targetClassDecl, dependenciesDecl, featureKeyDecl, experimentDecl, descriptorDecl]
   }

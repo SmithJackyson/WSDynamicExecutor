@@ -136,8 +136,8 @@ NS_ASSUME_NONNULL_BEGIN
   [task.dependencies enumerateObjectsUsingBlock:^(WSExecutorTask *dependencyTask, NSUInteger idx, BOOL * _Nonnull stop) {
     WSExecutorPeriod dependencyPeriod = dependencyTask.execDesc.options.period;
     if (period >= dependencyPeriod) {
-      WSExecutorFlags flags = task.execDesc.options.flags & WSExecutorFlagsInherit;
-      if (dependencyTask.objDispatchOnce && (![task.targetClass isEqualToString:dependencyTask.targetClass] || flags != 0)) {
+      WSExecutorFlag flag = task.execDesc.options.flag & WSExecutorFlagInherit;
+      if (dependencyTask.objDispatchOnce && (![task.targetClass isEqualToString:dependencyTask.targetClass] || flag != 0)) {
         NSString *reason = [NSString stringWithFormat:@"%@ depend on %@ which is dispatch one in every object, targetClass should be the same and not include inherit flag", task.name, dependencyTask.name];
         @throw [NSException exceptionWithName:kWSExceptionName reason:reason userInfo:nil];
         *stop = YES;
@@ -151,7 +151,7 @@ NS_ASSUME_NONNULL_BEGIN
         return;
       }
       
-      if (!dependencyTask.dispatchOnce && !task.dispatchOnce && (period != dependencyPeriod || ![task.targetClass isEqualToString:dependencyTask.targetClass] || flags != 0)) {
+      if (!dependencyTask.dispatchOnce && !task.dispatchOnce && (period != dependencyPeriod || ![task.targetClass isEqualToString:dependencyTask.targetClass] || flag != 0)) {
         NSString *reason = [NSString stringWithFormat:@"%@ and %@ boths not dispatch one task, not only period and targetClass should be the same, but also not include inherit flag", task.name, dependencyTask.name];
         @throw [NSException exceptionWithName:kWSExceptionName reason:reason userInfo:nil];
         *stop = YES;

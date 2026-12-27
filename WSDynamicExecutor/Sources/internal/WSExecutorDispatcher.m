@@ -135,14 +135,14 @@ NS_ASSUME_NONNULL_BEGIN
   NSMutableArray<WSExecutorTask *> *tasks = [self.groupTasks objectForKey:[NSNumber numberWithUnsignedChar:period]];
   [tasks enumerateObjectsUsingBlock:^(WSExecutorTask *task, NSUInteger idx, BOOL * _Nonnull stop) {
     const WSExecutorDescriptor descriptor = task.execDesc;
-    WSExecutorFlags flags = descriptor.options.flags;
+    WSExecutorFlag flag = descriptor.options.flag;
     
     if (descriptor.options.period > WSExecutorWillTerminatePeriod) {
       BOOL isTarget = NO;
       if (target != nil && task.targetClassType != nil) {
         Class objectClass = target.class;
         Class targetClass = task.targetClassType;
-        if (flags & WSExecutorFlagsInherit) {
+        if (flag & WSExecutorFlagInherit) {
           isTarget = [target isKindOfClass:targetClass];
         } else {
           isTarget = (objectClass == targetClass);
@@ -163,9 +163,9 @@ NS_ASSUME_NONNULL_BEGIN
                   target:(nullable NSObject *)target
                triggerID:(NSUInteger)triggerID {
   assert(NSThread.isMainThread);
-  WSExecutorFlags flags = task.execDesc.options.flags;
+  WSExecutorFlag flag = task.execDesc.options.flag;
   NSString *dispatchID = [task dispatchID:(__bridge void *)target triggerID:triggerID];
-  if (task.dispatchOnce || (flags & WSExecutorFlagsOnce)) {
+  if (task.dispatchOnce || (flag & WSExecutorFlagOnce)) {
     if ([target.wsDispatchedTasks containsObject:dispatchID]) { return; }
     [target.wsDispatchedTasks addObject:dispatchID];
   }
@@ -267,8 +267,8 @@ NS_ASSUME_NONNULL_BEGIN
   dispatchInfo.state = WSDispatchStateScheduled;
   [self.monitor updateWithDispatchInfo:dispatchInfo];
   WSExecutorTask *task = dispatchInfo.task;
-  WSExecutorFlags flags = task.execDesc.options.flags;
-  if (flags & WSExecutorFlagsAsync) {
+  WSExecutorFlag flag = task.execDesc.options.flag;
+  if (flag & WSExecutorFlagAsync) {
     WSWeakify(self)
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, task.execDesc.options.delayTime), self.dispatchQueue, ^{
       WSStrongify(self)
@@ -354,15 +354,15 @@ NS_ASSUME_NONNULL_BEGIN
   [self.monitor updateWithDispatchInfo:dispatchInfo];
   
   WSExecutorTask *task = dispatchInfo.task;
-  WSExecutorFlags flags = task.execDesc.options.flags;
+  WSExecutorFlag flag = task.execDesc.options.flag;
   WSWeakify(self)
-  if (flags & WSExecutorFlagsAsync) {
-    dispatch_async(self.dispatchQueue, ^{
+  if (flag & WSExecutorFlagAsync) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, task.execDesc.options.retryDelayTime), self.dispatchQueue, ^{
       WSStrongify(self)
       [strong_self handleRunningDispatch:dispatchInfo];
     });
   } else {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, task.execDesc.options.retryDelayTime), dispatch_get_main_queue(), ^{
       WSStrongify(self)
       [strong_self handleRunningDispatch:dispatchInfo];
     });

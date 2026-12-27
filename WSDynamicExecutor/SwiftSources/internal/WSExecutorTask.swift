@@ -26,7 +26,7 @@ public class WSExecutorTask: NSObject {
       case .loadPeriod, .constructorPeriod, .willFinishLaunchPeriod, .didFinishLaunchPeriod:
         return true
       case .loadViewPeriod, .viewDidLoadPeriod:
-        let flags = execDesc.options.flags
+        let flags = execDesc.options.flag
         return targetClass != nil && !flags.contains(.inherit)
       default:
         return false
@@ -54,7 +54,7 @@ public class WSExecutorTask: NSObject {
         targetClass: \(targetClass ?? "nil"),
         delayTime: \(execDesc.options.delayTime),
         timeout: \(execDesc.options.timeout),
-        flags: \(execDesc.options.flags.rawValue),
+        flag: \(execDesc.options.flag.rawValue),
         condition: \(execDesc.options.condition.rawValue),
         featureKey: \(featureKey),
         experiment: \(experiment),
@@ -135,8 +135,8 @@ public class WSExecutorTask: NSObject {
     } else {
       dispatchID = "\(name)"
       dispatchID += "##\(pointer)"
-      let flags = execDesc.options.flags
-      if !flags.contains(.once) {
+      let flag = execDesc.options.flag
+      if !flag.contains(.once) {
         dispatchID += "##\(triggerID)"
       }
     }

@@ -60,8 +60,8 @@ final class WSSwiftRegisterExecutorTests: XCTestCase {
           targetClass: "dlsjfo",
           delayTime: 0,
           timeout: 0,
-          flags: [],
-          experiment: [.init(key: "ddk", group: "sdljf"), WSSwiftExecutorOptions.Experiment(key: "ldjf", group: "sldfj"), WSSwiftExecutorOptions.Experiment.init(key: "dk", group: "weio")]
+          flag: [WSExecutorFlag.async],
+          experiment: [.init(key: "ddk", group: "sdljf"), WSSwiftExecutorOptions.Experiment(key: "ldjf", group: "sldfj"), WSSwiftExecutorOptions.Experiment.init(key: "dk", group: "weio")],
           ),
           dependencies: nil) { context in
           NSLog("第10")
@@ -79,7 +79,7 @@ final class WSSwiftRegisterExecutorTests: XCTestCase {
           fileprivate let __macro_local_17__var_targetClassfMu_: UnsafePointer<CChar>? = nil
           @used
           @section("__DATA,__ws_swift_exec")
-          private let __macro_local_18__descriptor_task1fMu_: WSTupleExecutorDescriptor = (name: { () -> UnsafePointer<CChar> in return __macro_local_14__var_taskNamefMu_ }, options: (period: 0, priority: 255, group: { () -> UnsafePointer<CChar>? in return __macro_local_11__var_groupfMu_ }, targetClass: { () -> UnsafePointer<CChar>? in return __macro_local_17__var_targetClassfMu_ }, delayTime: 0, timeout: 3, flags: 0), executor: { context in
+          private let __macro_local_18__descriptor_task1fMu_: WSTupleExecutorDescriptor = (name: { () -> UnsafePointer<CChar> in return __macro_local_14__var_taskNamefMu_ }, options: (period: 0, priority: 255, group: { () -> UnsafePointer<CChar>? in return __macro_local_11__var_groupfMu_ }, targetClass: { () -> UnsafePointer<CChar>? in return __macro_local_17__var_targetClassfMu_ }, delayTime: 0, timeout: 3, flag: 0), executor: { context in
           print("sddsd")})
           """#,
           macros: testMacros
