@@ -129,6 +129,11 @@ NS_ASSUME_NONNULL_BEGIN
     @throw [NSException exceptionWithName:kWSExceptionName reason:reason userInfo:nil];
     return;
   }
+  if (task.execDesc.options.delayTime > INT64_MAX || task.execDesc.options.timeout > INT64_MAX || task.execDesc.options.retryDelayTime > INT64_MAX) {
+    NSString *reason = [NSString stringWithFormat:@"%@'s delayTime, timeout or retryDelayTime should be between 0 to INT64_MAX", task.name];
+    @throw [NSException exceptionWithName:kWSExceptionName reason:reason userInfo:nil];
+    return;
+  }
 }
 
 - (void)validateDependencies:(WSExecutorTask *)task {
