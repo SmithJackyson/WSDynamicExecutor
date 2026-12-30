@@ -13,6 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, strong) NSMutableDictionary<NSString *, WSExecutorMetricInfo *> *metricMapTable;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, WSExecutorTraceEvent *> *eventMapTable;
+@property (nonatomic, strong) dispatch_queue_t monitorQueue;
+@property (nonatomic, strong) dispatch_semaphore_t semaphore;
 
 @end
 
@@ -23,6 +25,9 @@ NS_ASSUME_NONNULL_BEGIN
   if (self) {
     self.metricMapTable = [NSMutableDictionary dictionary];
     self.eventMapTable = [NSMutableDictionary dictionary];
+    dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
+    self.monitorQueue = dispatch_queue_create("com.wsExecutorDispatcher.monitorQueue", attr);
+    self.semaphore = dispatch_semaphore_create(1);
   }
   return self;
 }
@@ -47,6 +52,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)updateWithDispatchInfo:(WSExecutorDispatchInfo *)info {
   NSDate *date = [NSDate date];
+  dispatch_semaphore_wait(self.semaphore, DISPATCH_TIME_FOREVER);
   WSExecutorMetricInfo *metricInfo = self.metricMapTable[info.task.name];
   WSExecutorTraceEvent *event = self.eventMapTable[info.dispatchID];
   metricInfo.endTime = date;
@@ -82,11 +88,34 @@ NS_ASSUME_NONNULL_BEGIN
   
   metricInfo = [metricInfo copy];
   event = [event copy];
-  dispatch_async(dispatch_get_main_queue(), ^{
+  dispatch_semaphore_signal(self.semaphore);
+  
+  dispatch_async(self.monitorQueue, ^{
     [self.monitorDelegate wsExecutorDidUpdateTraceEvent:event];
     if (isCompleted) {
       [self.monitorDelegate wsExecutorDidUpdateMetricInfo:metricInfo];
     }
+  });
+}
+
+- (void)reportTimeoutEvent:(WSExecutorDispatchInfo *)info {
+  NSDate *date = [NSDate date];
+  dispatch_semaphore_wait(self.semaphore, DISPATCH_TIME_FOREVER);
+  WSExecutorTraceEvent *event = self.eventMapTable[info.dispatchID];
+  event = [event copy];
+  BOOL isCompleted = info.isCompleted;
+  event.prevState = info.prevState;
+  event.state = info.state;
+  event.reason = WSDispatchReasonTimeout;
+  event.retryCount = info.retryCount;
+  event.dependDispatchID = info.dependDispatchID;
+  event.error = info.error;
+  event.spendTime = [date timeIntervalSinceDate:event.startTime];
+  dispatch_semaphore_signal(self.semaphore);
+  
+  if (event == NULL) { return; }
+  dispatch_async(self.monitorQueue, ^{
+    [self.monitorDelegate wsExecutorDidUpdateTraceEvent:event];
   });
 }
 

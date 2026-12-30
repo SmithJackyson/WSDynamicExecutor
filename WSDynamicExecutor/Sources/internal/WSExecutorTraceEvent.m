@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
   event.retryCount = self.retryCount;
   event.spendTime = self.spendTime;
   event.dependDispatchID = self.dependDispatchID;
+  event.startTime = self.startTime;
   return event;
 }
 

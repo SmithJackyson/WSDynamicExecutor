@@ -19,6 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)createWithDispatchInfo:(WSExecutorDispatchInfo *)info;
 - (void)updateWithDispatchInfo:(WSExecutorDispatchInfo *)info;
+- (void)reportTimeoutEvent:(WSExecutorDispatchInfo *)info;
 
 @end
 

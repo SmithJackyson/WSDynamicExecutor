@@ -17,7 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface WSExecutorDispatcher ()
 
+@property (nonatomic, strong) dispatch_semaphore_t semaphore;
 @property (nonatomic, strong) dispatch_queue_t dispatchQueue;
+@property (nonatomic, strong) dispatch_queue_t timeoutQueue;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableArray<WSExecutorDispatchInfo *> *> *dispatchTasks;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableArray<WSExecutorDispatchInfo *> *> *observeDispatchs;
 @property (nonatomic, strong) WSExecutorMonitorHandler *monitor;
@@ -35,7 +37,9 @@ NS_ASSUME_NONNULL_BEGIN
     self.dispatchTasks = [NSMutableDictionary dictionary];
     self.observeDispatchs = [NSMutableDictionary dictionary];
     dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_CONCURRENT, QOS_CLASS_USER_INTERACTIVE, 0);
+    self.semaphore = dispatch_semaphore_create(1);
     self.dispatchQueue = dispatch_queue_create("com.wsExecutorDispatcher.queue", attr);
+    self.timeoutQueue = dispatch_queue_create("com.wsExecutorDispatcher.timeoutQueue", attr);
     self.monitor = [[WSExecutorMonitorHandler alloc] init];
   }
   return self;
@@ -68,6 +72,19 @@ NS_ASSUME_NONNULL_BEGIN
     satisfy &= [self.config.condDelegate wsFetchExperimentCondition:task.execDesc experiment:task.experiment];
   }
   return satisfy;
+}
+
+- (void)handleThreadOfCompletedDispatch:(WSExecutorDispatchInfo *)dispatchInfo
+                           block:(dispatch_block_t)block {
+  WSExecutorTask *task = dispatchInfo.task;
+  WSExecutorFlag flag = task.execDesc.options.flag;
+  if (flag & WSExecutorFlagAsync) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      block();
+    });
+  } else {
+    block();
+  }
 }
 
 - (void)sortExecutors {
@@ -283,44 +300,38 @@ NS_ASSUME_NONNULL_BEGIN
   WSExecutorTask *task = dispatchInfo.task;
   NSObject *target = dispatchInfo.target;
   if (task.execDesc.options.disable) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-      dispatchInfo.reason = WSDispatchReasonDisable;
+    dispatchInfo.reason = WSDispatchReasonDisable;
+    [self handleThreadOfCompletedDispatch:dispatchInfo block:^{
       [self handleSkippedDispatch:dispatchInfo];
-    });
+    }];
     return;
   }
   if ((task.objDispatchOnce || !task.dispatchOnce) && target == nil) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-      dispatchInfo.reason = WSDispatchReasonTargetReleased;
+    dispatchInfo.reason = WSDispatchReasonTargetReleased;
+    [self handleThreadOfCompletedDispatch:dispatchInfo block:^{
       [self handleCanceledDispatch:dispatchInfo];
-    });
+    }];
     return;
   }
   if (![self satisfyCondition:task]) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-      dispatchInfo.reason = WSDispatchReasonConditionUnsatisfied;
+    dispatchInfo.reason = WSDispatchReasonConditionUnsatisfied;
+    [self handleThreadOfCompletedDispatch:dispatchInfo block:^{
       [self handleSkippedDispatch:dispatchInfo];
-    });
+    }];
     return;
   }
   
-  WSWeakify(self)
-  WSWeakify(dispatchInfo)
   dispatchInfo.state = WSDispatchStateRunning;
   [self.monitor updateWithDispatchInfo:dispatchInfo];
-  __block BOOL timeout = NO;
-  __block BOOL completed = NO;
+  
+  WSWeakify(self)
+  WSWeakify(dispatchInfo)
   WSCompletion completion = ^(bool success, NSError * _Nullable error) {
-    if (completed) { return; }
-    completed = YES;
-    
     WSStrongify(self)
     WSStrongify(dispatchInfo)
     if (success) {
-      strong_dispatchInfo.reason = WSDispatchReasonNone;
       [strong_self handleSucceedDispatch:strong_dispatchInfo];
     } else {
-      strong_dispatchInfo.reason = timeout ? WSDispatchReasonTimeout : WSDispatchReasonNone;
       if (strong_dispatchInfo.retryCount < strong_dispatchInfo.task.execDesc.options.retryCount) {
         [strong_self handleRetryDispatch:strong_dispatchInfo];
       } else {
@@ -330,17 +341,36 @@ NS_ASSUME_NONNULL_BEGIN
     }
   };
   
+  __block BOOL completed = NO;
   WSExecutorContext *context = [[WSExecutorContext alloc] init];
   context.target = target;
   context.completion = ^(bool success, NSError * _Nullable error) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    WSStrongify(self)
+    WSStrongify(dispatchInfo)
+    dispatch_semaphore_wait(strong_self.semaphore, DISPATCH_TIME_FOREVER);
+    if (completed) {
+      dispatch_semaphore_signal(strong_self.semaphore);
+      return;
+    }
+    completed = YES;
+    dispatch_semaphore_signal(strong_self.semaphore);
+    [strong_self handleThreadOfCompletedDispatch:strong_dispatchInfo block:^{
       completion(success, error);
-    });
+    }];
   };
   if (task.execDesc.options.timeout > 0) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, task.execDesc.options.timeout), dispatch_get_main_queue(), ^{
-      timeout = YES;
-      completion(false, nil);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, task.execDesc.options.timeout), self.timeoutQueue, ^{
+      WSStrongify(self)
+      WSStrongify(dispatchInfo)
+      BOOL timeout = NO;
+      dispatch_semaphore_wait(strong_self.semaphore, DISPATCH_TIME_FOREVER);
+      if (completed == NO) {
+        timeout = YES;
+      }
+      dispatch_semaphore_signal(strong_self.semaphore);
+      if (timeout) {
+        [strong_self.monitor reportTimeoutEvent:strong_dispatchInfo];
+      }
     });
   }
   task.execDesc.executor(context);
